@@ -1,7 +1,7 @@
 {
   "name": "nib",
   "private": true,
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Draw on your screen. A screen annotation overlay for Windows.",
   "type": "module",
   "engines": {
