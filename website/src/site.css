@@ -69,6 +69,66 @@ kbd {
 
 /* ── Buttons ──────────────────────────────────────────────────────────────── */
 
+/* The way to get the pen is the pen. The barrel holds the label; ink runs out of
+   the point and back underneath. Sizes are in em, so it scales as one drawing:
+   20em wide, 3.111em high. */
+.penbtn {
+  position: relative;
+  display: inline-block;
+  font-size: clamp(0.8125rem, (100vw - 4rem) / 20.5, 1.125rem);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1;
+  color: #fff;
+  text-decoration: none;
+  white-space: nowrap;
+  border-radius: 1.6em;
+  -webkit-tap-highlight-color: transparent;
+}
+.penbtn .body {
+  position: relative;
+  display: flex;
+  gap: 0.2222em;
+  transform-origin: 100% 50%;
+  transition: transform 260ms cubic-bezier(0.2, 0.9, 0.3, 1.5);
+  filter: drop-shadow(0 0.5em 0.6em rgb(60 66 120 / 0.34));
+}
+.barrel {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6667em;
+  width: 15.3333em;
+  height: 3.1111em;
+  padding-left: 0.4em;
+  border-radius: 1.5556em 0.3333em 0.3333em 1.5556em;
+  background: linear-gradient(#4a505f, #242833 20%, #14161e 66%, #3a4060);
+}
+.barrel .win { width: 1em; fill: currentColor; }
+.point { flex: none; width: 4.4444em; height: 3.1111em; overflow: visible; fill: url(#g-metal); }
+.tine { transform-origin: 10px 28px; transition: transform 200ms cubic-bezier(0.2, 0.9, 0.3, 1.6); }
+.point circle { fill: var(--tile); transition: fill 200ms; }
+.flow { position: absolute; left: 0; top: 0; width: 111.111%; overflow: visible; pointer-events: none; }
+.flow path { fill: none; stroke: url(#g-flow); stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1 1; stroke-dashoffset: 0.93; transition: stroke-dashoffset 380ms ease-in, stroke-width 160ms; }
+
+.penbtn-small { font-size: min(1rem, 4.2vw); }
+.penbtn-small .body { gap: 0.25em; }
+.penbtn-small .barrel { width: 7.375em; height: 2.75em; padding-left: 0.2em; border-radius: 1.375em 0.25em 0.25em 1.375em; }
+.penbtn-small .point { width: 3.9286em; height: 2.75em; }
+.penbtn-small .flow { width: 114.59%; }
+.penbtn-small .flow path { stroke-width: 5; }
+
+/* Picked up: the barrel lifts, the point stays on the paper and writes. */
+.penbtn:is(:hover, :focus-visible, .going) .body { transform: rotate(1.8deg); }
+.penbtn:is(:hover, :focus-visible, .going) .point circle { fill: #0170fd; }
+.penbtn:is(:hover, :focus-visible, .going) .flow path, .last .penbtn.seen .flow path { stroke-dashoffset: 0; transition: stroke-dashoffset 850ms cubic-bezier(0.4, 0.1, 0.2, 1), stroke-width 160ms; }
+/* Pressed: a nib opens under pressure and the line gets wetter. */
+.penbtn:is(:active, .going) .tine:first-child { transform: rotate(-2.6deg); }
+.penbtn:is(:active, .going) .tine:nth-child(2) { transform: rotate(2.6deg); }
+.penbtn:is(:active, .going) .flow path { stroke-width: 9; }
+/* Nothing hovers on a phone, so there the line is written when you get to it. */
+@media (hover: none) { .penbtn.seen:not(.penbtn-small) .flow path { stroke-dashoffset: 0; transition: stroke-dashoffset 1100ms 250ms cubic-bezier(0.4, 0.1, 0.2, 1); } }
+
 .btn {
   position: relative;
   display: inline-flex;
@@ -91,10 +151,13 @@ kbd {
 }
 .btn:hover { transform: translateY(-2px); }
 .btn:active { transform: translateY(1px); }
-.btn-small { min-height: 2.75rem; padding: 0 1.125rem; font-size: 1rem; }
-.btn-line { background: var(--sheet); color: var(--nib); box-shadow: inset 0 0 0 1.5px var(--nib); }
-.btn .win { width: 1.125rem; fill: currentColor; }
-.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.5rem; }
+/* The other buttons are drawn by it: one stroke that overshoots where it closes. */
+.btn-line { background: none; color: var(--nib); box-shadow: none; }
+.ring { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.ring path { fill: none; stroke: var(--nib); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1 1; }
+.btn-line:is(:hover, :focus-visible) .ring path { stroke: url(#g-flow); stroke-width: 4; animation: ring 700ms cubic-bezier(0.4, 0.1, 0.2, 1); }
+@keyframes ring { from { stroke-dashoffset: 1; } }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 2.5rem 1.5rem; }
 
 /* ── Top ──────────────────────────────────────────────────────────────────── */
 
@@ -322,6 +385,7 @@ code { font: 500 0.875em Consolas, ui-monospace, monospace; }
   .hero h1, .last h2 { font-size: 18.5vw; white-space: normal; }
   .any { display: block; width: max-content; }
   .hero-foot { grid-template-columns: minmax(0, 1fr); gap: 1.5rem; margin-top: 0; }
+  .bar { gap: 1rem; }
   .hero-copy { order: 2; }
   .stage { height: 46vw; }
   .last .actions { margin-top: 24vw; }

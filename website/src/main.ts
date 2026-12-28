@@ -20,7 +20,7 @@ const seen = new IntersectionObserver((entries) => {
     seen.unobserve(e.target);
   }
 }, { threshold: 0.45 });
-document.querySelectorAll(".win-frame, .hint, .layers").forEach((el) => seen.observe(el));
+document.querySelectorAll(".win-frame, .hint, .layers, .penbtn").forEach((el) => seen.observe(el));
 
 // The line follows the layout, and the layout depends on the fonts.
 void Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 1500))]).then(startThread);
@@ -34,7 +34,18 @@ if (!windows) {
   document.querySelectorAll("[data-platform]").forEach((el) => (el.textContent = what));
 }
 const thanks = document.querySelector<HTMLDialogElement>(".thanks")!;
-document.querySelectorAll("[data-download]").forEach((a) => a.addEventListener("click", () => setTimeout(() => thanks.showModal(), 250)));
+document.querySelectorAll<HTMLElement>("[data-download]").forEach((a) => {
+  const label = a.querySelector(".label")!;
+  const usual = label.textContent;
+  a.addEventListener("click", () => {
+    if (a.classList.contains("going")) return;
+    a.classList.add("going");
+    label.textContent = a.dataset.going!;
+    // Long enough to see the nib press down, then what to do with the file.
+    setTimeout(() => thanks.showModal(), 650);
+    setTimeout(() => { a.classList.remove("going"); label.textContent = usual; }, 5000);
+  });
+});
 thanks.addEventListener("click", (e) => e.target === thanks && thanks.close());
 
 // ── The real pen ─────────────────────────────────────────────────────────────
