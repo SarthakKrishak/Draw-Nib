@@ -1,0 +1,41 @@
+{
+  "name": "nib",
+  "private": true,
+  "version": "1.0.1",
+  "description": "Draw on your screen. A screen annotation overlay for Windows.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "test": "vitest run",
+    "tauri": "tauri",
+    "app": "tauri dev",
+    "release": "node scripts/release.mjs",
+    "site": "vite -c website/vite.config.ts",
+    "site:build": "tsc && vite build -c website/vite.config.ts"
+  },
+  "dependencies": {
+    "@fontsource/ibm-plex-mono": "^5.3.0",
+    "@fontsource/ibm-plex-sans": "^5.3.0",
+    "@fontsource/ibm-plex-serif": "^5.3.0",
+    "@fontsource/inter": "^5.3.0",
+    "@fontsource/shantell-sans": "^5.3.0",
+    "@tauri-apps/api": "^2.13.0",
+    "lucide-react": "^1.31.0",
+    "perfect-freehand": "^1.2.3",
+    "radix-ui": "^1.4.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "zustand": "^5.0.15"
+  },
+  "devDependencies": {
+    "@fontsource-variable/bricolage-grotesque": "^6.0.1",
+    "@tauri-apps/cli": "^2.13.1",
+    "@types/react": "^19.1.8",
+    "@types/react-dom": "^19.1.6",
+    "@vitejs/plugin-react": "^4.6.0",
+    "typescript": "~5.8.3",
+    "vite": "^7.0.4",
+    "vitest": "^5.1.2"
+  }
+}
