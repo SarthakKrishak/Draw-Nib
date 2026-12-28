@@ -1,0 +1,2 @@
+# A single changed byte would break the installer's signature.
+*.exe binary

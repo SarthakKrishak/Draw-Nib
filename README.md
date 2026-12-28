@@ -76,27 +76,32 @@ The site lives in `website/`. It is plain HTML with a little TypeScript, and it 
 | `website/src/thread.ts` | The line of ink that follows the scroll, and its route |
 | `website/src/demos.ts` | Test pad, live arrow, keyboard, drawing/working switch |
 | `website/src/overlay.tsx` | Nib itself, on the page |
-| `website/public/download/` | The installer people download (made by a release, not kept in Git) |
+| `website/public/download/` | The installer people download (made by a release) |
 | `website/public/latest.json` | The newest version, read by installed copies (made by a release) |
-| `website/public/vercel.json` | Security and cache headers |
+| `vercel.json` | How Vercel builds the site, and its security and cache headers |
 
 ```
 npm run site         # preview at http://localhost:4321
 npm run site:build   # build to website/dist
 ```
 
-The live site is https://drawnib.vercel.app
+Every push to `main` on GitHub is built and published by Vercel (project `drawnib`)
+in about a minute. If a build fails, the site stays as it was.
+
+The live site is https://nib.imaginum.in. The older address https://drawnib.vercel.app
+forwards there and has to keep working: installed copies look for updates at it.
 
 ## Releasing a new version
 
 ```sh
 npm run release -- 1.1.0 "One sentence about what is new."
+git add -A
+git commit -m "Nib 1.1.0"
+git push
 ```
 
-This runs the tests, builds and signs the installer, puts it on the website with
-`latest.json`, and packs everything into `website/nib-site.zip`. Nobody sees
-anything until you upload that zip at vercel.com/new, choosing "Deploy to an
-existing project instead" and `drawnib`.
+The first command runs the tests, builds and signs the installer, and puts it on
+the website with `latest.json`. Nobody sees anything until you push.
 
 Every copy of Nib from 1.0.1 on reads `latest.json` ten seconds after it starts
 and every four hours. If the version there is higher than its own, it shows

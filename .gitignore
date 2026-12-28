@@ -7,10 +7,8 @@ archive
 .vscode
 .idea
 website/dist
-website/nib-site.zip
 src-tauri/target
 src-tauri/gen/schemas
-website/public/download
 *.key
 *.key.pub
 *.pem

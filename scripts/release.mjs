@@ -3,8 +3,8 @@
 //   npm run release -- 1.1.0 "One sentence about what is new."
 //
 // Builds and signs the installer, puts it on the website together with
-// latest.json (the file installed copies of Nib look at), and packs the website
-// ready to upload. Nobody sees anything until that upload.
+// latest.json (the file installed copies of Nib look at). Nobody sees anything
+// until you push it to GitHub, which publishes the website.
 import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -66,17 +66,16 @@ async function release(version, notes) {
 
   node("typescript/bin/tsc", []);
   node("vite/bin/vite.js", ["build", "-c", "website/vite.config.ts"]);
-  const zip = at("website/nib-site.zip");
-  const { status } = spawnSync("C:\\Windows\\System32\\tar.exe", ["-a", "-c", "-f", zip, "-C", at("website/dist"), ...readdirSync(at("website/dist"))], { stdio: "inherit" });
-  if (status !== 0) fail("Could not pack the website.");
 
   console.log(`
-Nib ${version} is ready, but not out yet.
+Nib ${version} is ready, but not out yet. To publish it:
 
-To publish it, go to https://vercel.com/new and upload
-  ${zip}
-choose "Deploy to an existing project instead", and pick drawnib.
-Installed copies notice within about four hours, or when they next start.`);
+  git add -A
+  git commit -m "Nib ${version}"
+  git push
+
+Vercel then updates the website in about a minute. Installed copies notice
+within about four hours, or when they next start.`);
 }
 
 release(...process.argv.slice(2)).catch((error) => {
