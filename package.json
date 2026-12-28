@@ -4,6 +4,9 @@
   "version": "1.0.1",
   "description": "Draw on your screen. A screen annotation overlay for Windows.",
   "type": "module",
+  "engines": {
+    "node": "22.x"
+  },
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
