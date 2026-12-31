@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://drawnib.vercel.app/sitemap.xml
+Sitemap: https://nib.imaginum.in/sitemap.xml
