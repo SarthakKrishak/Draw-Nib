@@ -1,4 +1,4 @@
-import type { Box, GeoShape, NoteShape, Shape, TextShape, Vec } from "./types";
+import type { Box, GeoShape, InkPoint, NoteShape, Shape, TextShape, Vec } from "./types";
 import { LABEL_SIZE, MARKER, STROKE, TEXT_SIZE } from "./palette";
 import { measureText } from "./measure";
 import { arrowBody, geoOutline } from "./paths";
@@ -13,6 +13,8 @@ export interface Geometry {
   box: Box;
   /** The lines you can touch, in the same space. */
   lines: Vec[][];
+  /** Bounds of those lines; some outlines bulge a little out of their box. */
+  extent: Box;
   /** The first line is a closed outline. */
   closed: boolean;
   /** Touching the inside counts too. */
@@ -51,18 +53,34 @@ export function geometry(s: Shape): Geometry {
 
 function rect(w: number, h: number): Geometry {
   const box = { x: 0, y: 0, w, h };
-  return { box, lines: [corners(box)], closed: true, solid: true, reach: 0 };
+  return { box, lines: [corners(box)], extent: box, closed: true, solid: true, reach: 0 };
+}
+
+const inkLines = new WeakMap<InkPoint[], { line: Vec[]; box: Box }>();
+
+/**
+ * The points of a freehand stroke. Moving, recolouring or fading a stroke keeps
+ * its list of points, so this is worked out once per stroke.
+ */
+export function inkLine(points: InkPoint[]): { line: Vec[]; box: Box } {
+  let found = inkLines.get(points);
+  if (!found) {
+    const line = points.map(([x, y]) => ({ x, y }));
+    inkLines.set(points, (found = { line, box: boxOf(line) }));
+  }
+  return found;
 }
 
 function compute(s: Shape): Geometry {
   switch (s.type) {
     case "draw":
     case "highlight": {
-      const line = s.points.map(([x, y]) => ({ x, y }));
+      const { line, box } = inkLine(s.points);
       const closed = s.type === "draw" && s.closed;
       return {
-        box: boxOf(line),
+        box,
         lines: [line],
+        extent: box,
         closed,
         solid: s.type === "draw" && closed && s.fill !== "none",
         reach: (s.type === "draw" ? STROKE[s.size] : MARKER[s.size]) / 2,
@@ -70,9 +88,11 @@ function compute(s: Shape): Geometry {
     }
     case "geo": {
       const o = geoOutline(s.geo, s.w, s.h);
+      const lines = [o.points, ...o.inner];
       return {
         box: { x: 0, y: 0, w: s.w, h: s.h },
-        lines: [o.points, ...o.inner],
+        lines,
+        extent: boxOf(lines.flat()),
         closed: true,
         solid: s.fill !== "none",
         reach: STROKE[s.size] / 2,
@@ -80,7 +100,8 @@ function compute(s: Shape): Geometry {
     }
     case "arrow": {
       const { points } = arrowBody(s.end, s.bend);
-      return { box: boxOf(points), lines: [points], closed: false, solid: false, reach: STROKE[s.size] / 2 };
+      const box = boxOf(points);
+      return { box, lines: [points], extent: box, closed: false, solid: false, reach: STROKE[s.size] / 2 };
     }
     case "text": {
       const m = measureText(s.text, s.font, textFontSize(s), s.width);
@@ -151,8 +172,12 @@ export function sweeps(s: Shape, from: Vec, to: Vec, margin: number): boolean {
   const g = geometry(s);
   const a = toLocal(s, from);
   const b = toLocal(s, to);
+  const reach = g.reach + margin;
+  // Most shapes are nowhere near the eraser; do not go through all their points.
+  const { x, y, w, h } = g.extent;
+  if (Math.max(a.x, b.x) < x - reach || Math.min(a.x, b.x) > x + w + reach || Math.max(a.y, b.y) < y - reach || Math.min(a.y, b.y) > y + h + reach) return false;
   return g.lines.some((line, i) => {
-    for (const [c, d] of segments(line, g.closed && i === 0)) if (segmentDistance(a, b, c, d) <= g.reach + margin) return true;
+    for (const [c, d] of segments(line, g.closed && i === 0)) if (segmentDistance(a, b, c, d) <= reach) return true;
     return false;
   });
 }

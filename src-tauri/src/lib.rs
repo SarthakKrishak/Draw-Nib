@@ -1,5 +1,6 @@
 mod capture;
 mod overlay;
+mod recover;
 mod tray;
 mod update;
 
@@ -28,7 +29,11 @@ fn send_action(app: &AppHandle, action: &str) {
 #[tauri::command]
 fn ready(app: AppHandle, overlay: State<Overlay>) -> Result<Layout, String> {
     let window = app.get_webview_window(WINDOW).ok_or("The overlay window is missing.")?;
-    if overlay.layout().monitors.is_empty() {
+    if overlay.is_attached() {
+        // The page was loaded anew and is not drawing, so it does not want the
+        // clicks that the one before it may have asked for.
+        overlay.set_capture(false, false);
+    } else {
         overlay.attach(app.clone(), window.hwnd().map_err(|e| e.to_string())?);
     }
     Ok(overlay.layout())
@@ -79,23 +84,33 @@ fn set_hotkeys(app: AppHandle, state: State<Hotkeys>, keys: HashMap<String, Stri
 struct Shot {
     copied: bool,
     path: Option<String>,
+    /// Why there is no file, if there should have been one.
+    unsaved: Option<String>,
 }
 
 /// Capture part of the screen, given relative to the overlay window.
 #[tauri::command]
 async fn screenshot(app: AppHandle, area: Rect, save: bool) -> Result<Shot, String> {
-    let origin = app.state::<Overlay>().layout().desktop;
-    let area = Rect { x: area.x + origin.x, y: area.y + origin.y, ..area };
+    let desktop = app.state::<Overlay>().layout().desktop;
+    let area = area.offset(desktop.x, desktop.y).clamp_to(desktop);
     let folder = app.path().picture_dir().map(|p| p.join("Nib"));
     tauri::async_runtime::spawn_blocking(move || {
         let pixels = capture::grab(area)?;
+        // Compressing a large screen takes a while; the toolbar need not wait.
+        let _ = app.emit("captured", ());
         let copied = capture::copy_to_clipboard(area, &pixels);
         if !save {
-            return copied.map(|_| Shot { copied: true, path: None });
+            return copied.map(|_| Shot { copied: true, path: None, unsaved: None });
         }
-        let folder = folder.map_err(|e| format!("Could not find your Pictures folder ({e})."))?;
-        let path = capture::save_png(&folder, area, &pixels)?;
-        Ok(Shot { copied: copied.is_ok(), path: Some(path.to_string_lossy().into_owned()) })
+        let saved = folder
+            .map_err(|e| format!("Could not find your Pictures folder ({e})."))
+            .and_then(|folder| capture::save_png(&folder, area, &pixels));
+        match (saved, copied) {
+            (Ok(path), copied) => Ok(Shot { copied: copied.is_ok(), path: Some(path.to_string_lossy().into_owned()), unsaved: None }),
+            // It is on the clipboard, so the screenshot is not lost.
+            (Err(problem), Ok(())) => Ok(Shot { copied: true, path: None, unsaved: Some(problem) }),
+            (Err(problem), Err(_)) => Err(problem),
+        }
     })
     .await
     .map_err(|e| e.to_string())?
@@ -175,7 +190,7 @@ pub fn run() {
         ])
         .setup(|app| {
             // Hidden until the page calls `ready`, so nothing flashes on screen.
-            tauri::WebviewWindowBuilder::new(app, WINDOW, tauri::WebviewUrl::default())
+            let window = tauri::WebviewWindowBuilder::new(app, WINDOW, tauri::WebviewUrl::default())
                 .title("Nib")
                 .transparent(true)
                 .decorations(false)
@@ -185,7 +200,11 @@ pub fn run() {
                 .skip_taskbar(true)
                 .focused(false)
                 .visible(false)
+                // F5 (as in "start the slide show"), Ctrl+R and the like would
+                // reload the page and take all the ink with it.
+                .browser_accelerator_keys(false)
                 .build()?;
+            recover::watch(&window)?;
             tray::create(app)?;
             Ok(())
         })

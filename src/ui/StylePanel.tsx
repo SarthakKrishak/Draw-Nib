@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { AlignCenter, AlignLeft, AlignRight } from "lucide-react";
 import { Slider } from "radix-ui";
+import { useShallow } from "zustand/react/shallow";
 import type { Align, Color, Shape, Styles, Tool } from "../engine/types";
 import { ALIGNS, COLORS, DASHES, FILLS, FONTS, GEOS, HEADS, SIZES } from "../engine/types";
 import { FONT_FAMILY, ink, isHex, marker, noteColor } from "../engine/palette";
 import { TOOL_NAMES } from "../actions";
-import { colorSlot, pageOf, setStyle, useNib } from "../state/store";
+import { colorSlot, pageOf, setStyle, useNib, type State } from "../state/store";
 import { DASH_ICONS, FILL_ICONS, GeoIcon, HeadIcon } from "./icons";
 import { IconButton, Pop } from "./parts";
 
@@ -32,24 +33,42 @@ function common<K extends keyof Styles>(shapes: Shape[], key: K, fallback: Style
   return values.size === 0 ? fallback : values.size === 1 ? [...values][0] : null;
 }
 
+/**
+ * What the panel shows, as plain values. The shapes change with every move of
+ * the mouse while drawing or dragging, but these do not, and the panel is by far
+ * the largest thing there would be to redraw.
+ */
+function shown(s: State) {
+  const { styles, editing, tool } = s;
+  const ids = new Set(editing ? [editing] : s.selected);
+  const shapes = ids.size ? pageOf(s).shapes.filter((x) => ids.has(x.id)) : [];
+  const kinds: (Tool | Shape["type"])[] = shapes.length ? [...new Set(shapes.map((x) => x.type))] : [tool];
+  const slot = colorSlot(kinds[0]);
+  const value = <K extends keyof Styles>(key: K) => common(shapes, key, styles[key]);
+  return {
+    kinds: kinds.join(),
+    slot,
+    color: common(shapes, "color", styles[slot]),
+    opacity: value("opacity") ?? styles.opacity,
+    fill: value("fill"),
+    dash: value("dash"),
+    size: value("size"),
+    font: value("font"),
+    align: value("align"),
+    geo: value("geo"),
+    headStart: value("headStart"),
+    headEnd: value("headEnd"),
+  };
+}
+
 export function StylePanel() {
-  const tool = useNib((s) => s.tool);
-  const styles = useNib((s) => s.styles);
-  const all = useNib((s) => pageOf(s).shapes);
-  const selected = useNib((s) => s.selected);
-  const editing = useNib((s) => s.editing);
+  const { kinds, slot, color, opacity, ...values } = useNib(useShallow(shown));
   const onBlack = useNib((s) => s.board === "black");
 
-  const shapes = all.filter((s) => (editing ? s.id === editing : selected.includes(s.id)));
-  const kinds: (Tool | Shape["type"])[] = shapes.length ? [...new Set(shapes.map((s) => s.type))] : [tool];
-  const has = (key: Key) => kinds.some((k) => ALL[k]?.includes(key));
+  const has = (key: Key) => kinds.split(",").some((k) => ALL[k]?.includes(key));
   if (!has("color")) return null;
 
-  const slot = colorSlot(kinds[0]);
-  const color = common(shapes, "color", styles[slot]);
   const paint = (c: Color) => (slot === "highlightColor" ? marker(c) : slot === "noteColor" ? noteColor(c) : ink(c, onBlack));
-  const value = <K extends keyof Styles>(key: K) => common(shapes, key, styles[key]);
-  const opacity = value("opacity") ?? styles.opacity;
   const text = has("font");
 
   return (
@@ -70,17 +89,17 @@ export function StylePanel() {
       </section>
 
       <section>
-        {has("fill") && <Row name="fill" items={FILLS} value={value("fill")} label={(v) => `Fill — ${v}`}>{(v) => FILL_ICONS[v]}</Row>}
-        {has("dash") && <Row name="dash" items={DASHES} value={value("dash")} label={(v) => `Line — ${v}`}>{(v) => DASH_ICONS[v]}</Row>}
-        <Row name="size" items={SIZES} value={value("size")} label={(v) => ({ s: "Small", m: "Medium", l: "Large", xl: "Extra large" })[v]}>
+        {has("fill") && <Row name="fill" items={FILLS} value={values.fill} label={(v) => `Fill — ${v}`}>{(v) => FILL_ICONS[v]}</Row>}
+        {has("dash") && <Row name="dash" items={DASHES} value={values.dash} label={(v) => `Line — ${v}`}>{(v) => DASH_ICONS[v]}</Row>}
+        <Row name="size" items={SIZES} value={values.size} label={(v) => ({ s: "Small", m: "Medium", l: "Large", xl: "Extra large" })[v]}>
           {(v) => <b>{v.toUpperCase()}</b>}
         </Row>
       </section>
 
       {text && (
         <section>
-          <Row name="font" items={FONTS} value={value("font")} label={(v) => `Font — ${v}`}>{(v) => <b style={{ fontFamily: FONT_FAMILY[v], fontSize: "0.9375rem" }}>Aa</b>}</Row>
-          <Row name="align" items={ALIGNS} value={value("align")} label={(v) => ALIGN_NAMES[v]}>
+          <Row name="font" items={FONTS} value={values.font} label={(v) => `Font — ${v}`}>{(v) => <b style={{ fontFamily: FONT_FAMILY[v], fontSize: "0.9375rem" }}>Aa</b>}</Row>
+          <Row name="align" items={ALIGNS} value={values.align} label={(v) => ALIGN_NAMES[v]}>
             {(v) => {
               const Icon = ALIGN_ICONS[v];
               return <Icon strokeWidth={1.6} />;
@@ -91,15 +110,15 @@ export function StylePanel() {
 
       {has("geo") && (
         <section>
-          <Choice label="Shape" items={GEOS} value={value("geo")} name={(g) => TOOL_NAMES[g].label} onChange={(geo) => setStyle({ geo })} icon={(g) => <GeoIcon geo={g} />} />
+          <Choice label="Shape" items={GEOS} value={values.geo} name={(g) => TOOL_NAMES[g].label} onChange={(geo) => setStyle({ geo })} icon={(g) => <GeoIcon geo={g} />} />
         </section>
       )}
       {has("heads") && (
         <section>
           <div className="nib-choice">
             <span>Arrows</span>
-            <Heads which="headStart" value={value("headStart")} />
-            <Heads which="headEnd" value={value("headEnd")} />
+            <Heads which="headStart" value={values.headStart} />
+            <Heads which="headEnd" value={values.headEnd} />
           </div>
         </section>
       )}

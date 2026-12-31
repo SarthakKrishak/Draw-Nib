@@ -91,6 +91,7 @@ function useStartup() {
     const stops = [
       native.on("layout", place),
       native.on("action", runNamed),
+      native.on("captured", () => useNib.setState({ capturing: false })),
       installClipboard(),
       watchForUpdates(),
     ];
@@ -99,9 +100,16 @@ function useStartup() {
       if (!e.defaultPrevented && handleKey(e)) e.preventDefault();
     };
     const block = (e: Event) => e.preventDefault();
+    // The scaling can change a moment after the monitors did. Everything is
+    // placed by both, so place it again.
+    const refit = () => useNib.setState((s) => ({ monitors: [...s.monitors] }));
     window.addEventListener("keydown", onKey);
     window.addEventListener("dragover", block);
     window.addEventListener("drop", block);
+    // The browser's own menu offers to reload the page, which would take all the
+    // ink with it.
+    window.addEventListener("contextmenu", block);
+    if (native.native) window.addEventListener("resize", refit);
 
     void native.ready().then(async (layout) => {
       place(layout);
@@ -122,6 +130,8 @@ function useStartup() {
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("dragover", block);
       window.removeEventListener("drop", block);
+      window.removeEventListener("contextmenu", block);
+      window.removeEventListener("resize", refit);
     };
   }, []);
 }

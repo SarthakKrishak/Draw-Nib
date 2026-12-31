@@ -1,5 +1,5 @@
-import { useMemo } from "react";
-import type { Shape } from "../engine/types";
+import { memo } from "react";
+import type { Shape, Vec } from "../engine/types";
 import { geometry, toPage } from "../engine/geometry";
 import { arrowBody, polyPath, smoothPath } from "../engine/paths";
 import { frameToPage, selectionFrame, type Corner, type Handle, type Side } from "../engine/transform";
@@ -12,18 +12,26 @@ const CURSORS = ["ew-resize", "nwse-resize", "ns-resize", "nesw-resize"];
 const resizeCursor = (h: Handle, rotation: number): string =>
   CURSORS[(((Math.round((DIRECTION[h] + (rotation * 180) / Math.PI) / 45) % 4) + 4) % 4)];
 
+const outlines = new WeakMap<Vec[], { closed: boolean; d: string }>();
+
+/** The outline in the shape's own space, kept for as long as its points are. */
 function outlinePath(s: Shape): string {
-  const g = geometry(s);
-  const line = g.lines[0].map((p) => toPage(s, p));
-  return s.type === "draw" || s.type === "highlight" || s.type === "arrow" ? smoothPath(line, g.closed) : polyPath(line, g.closed);
+  const { lines: [line], closed } = geometry(s);
+  let found = outlines.get(line);
+  if (found?.closed !== closed) {
+    const curved = s.type === "draw" || s.type === "highlight" || s.type === "arrow";
+    outlines.set(line, (found = { closed, d: curved ? smoothPath(line, closed) : polyPath(line, closed) }));
+  }
+  return found.d;
 }
 
-export function Indicator({ shape }: { shape: Shape }) {
-  return <path className="nib-indicator" d={outlinePath(shape)} />;
-}
+export const Indicator = memo(function Indicator({ shape }: { shape: Shape }) {
+  const turn = shape.rotation ? ` rotate(${(shape.rotation * 180) / Math.PI})` : "";
+  return <path className="nib-indicator" transform={`translate(${shape.x} ${shape.y})${turn}`} d={outlinePath(shape)} />;
+});
 
 export function Selection({ shapes, busy }: { shapes: Shape[]; busy: boolean }) {
-  const frame = useMemo(() => selectionFrame(shapes), [shapes]);
+  const frame = selectionFrame(shapes);
   if (!frame) return null;
   const only = shapes.length === 1 ? shapes[0] : null;
 

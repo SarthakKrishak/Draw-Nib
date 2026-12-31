@@ -2,7 +2,7 @@
 // which then owns the pointer until it is released or cancelled.
 import type { ArrowShape, DrawShape, Geo, GeoShape, HighlightShape, InkPoint, NoteShape, Shape, TextShape, Vec } from "../engine/types";
 import { isTextual } from "../engine/types";
-import { NOTE_SIZE, geometry, shapeAt, surrounds, sweeps, toLocal, touchesBox } from "../engine/geometry";
+import { NOTE_SIZE, geometry, inkLine, shapeAt, surrounds, sweeps, toLocal, touchesBox } from "../engine/geometry";
 import type { Handle } from "../engine/transform";
 import { bendTo, frameCenter, frameToPage, pageToFrame, resize, rotateAround, selectionFrame, translate } from "../engine/transform";
 import { boxFrom, contains, dist, snapAngle, sub } from "../engine/vec";
@@ -87,10 +87,8 @@ function drawInk(p: Press, type: "draw" | "highlight"): Interaction {
     up() {
       if (type === "draw" && points.length > 8) {
         const [a, z] = [points[0], points[points.length - 1]];
-        const xs = points.map((v) => v[0]);
-        const ys = points.map((v) => v[1]);
-        const size = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
-        if (size > 30 && Math.hypot(a[0] - z[0], a[1] - z[1]) < Math.max(14, STROKE[shape.size] * 3)) {
+        const { w, h } = inkLine(points).box;
+        if (Math.max(w, h) > 30 && Math.hypot(a[0] - z[0], a[1] - z[1]) < Math.max(14, STROKE[shape.size] * 3)) {
           updateShape(shape.id, (s) => ({ ...s, closed: true }) as Shape);
         }
       }
@@ -107,7 +105,8 @@ function erase(p: Press): Interaction {
   let last = p.point;
   const sweep = (to: Vec) => {
     const { erasing } = get();
-    const found = getShapes().filter((s) => !erasing.includes(s.id) && sweeps(s, last, to, ERASER));
+    const already = new Set(erasing);
+    const found = getShapes().filter((s) => !already.has(s.id) && sweeps(s, last, to, ERASER));
     if (found.length) set({ erasing: [...erasing, ...found.map((s) => s.id)] });
     last = to;
   };

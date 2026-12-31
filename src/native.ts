@@ -39,11 +39,14 @@ function browserLayout(): Layout {
   return { desktop: bounds, monitors: [{ bounds, work: bounds, scale: dpr, primary: true }] };
 }
 
-const toPhysical = (b: Box): Box => {
+export const toPhysical = (b: Box): Box => {
   const k = window.devicePixelRatio;
-  const x = Math.floor(b.x * k);
-  const y = Math.floor(b.y * k);
-  return { x, y, w: Math.ceil((b.x + b.w) * k) - x, h: Math.ceil((b.y + b.h) * k) - y };
+  // Going to CSS pixels and back can land a hair past a whole pixel, which
+  // must not count as one more of them.
+  const down = (n: number) => Math.floor(n * k + 0.01);
+  const up = (n: number) => Math.ceil(n * k - 0.01);
+  const [x, y] = [down(b.x), down(b.y)];
+  return { x, y, w: up(b.x + b.w) - x, h: up(b.y + b.h) - y };
 };
 
 export const ready = () => call<Layout>("ready", {}, browserLayout());
@@ -61,7 +64,13 @@ export const showInFolder = (path: string) => call("show_in_folder", { path }, u
 export const checkUpdate = () => invoke<Release | null>("check_update");
 export const installUpdate = () => invoke<void>("install_update");
 export const setAutostart = (on: boolean) => invoke<boolean>("set_autostart", { on });
-export const screenshot = (area: Box, save: boolean): Promise<{ copied: boolean; path: string | null }> =>
+/** What became of a screenshot; `unsaved` says why there is no file, if there should be one. */
+export interface Shot {
+  copied: boolean;
+  path: string | null;
+  unsaved: string | null;
+}
+export const screenshot = (area: Box, save: boolean): Promise<Shot> =>
   native
     ? invoke("screenshot", { area: toPhysical(area), save })
     : Promise.reject(new Error("Screenshots only work in the installed app."));
@@ -74,6 +83,8 @@ interface Events {
   hover: boolean;
   /** Cursor position in physical pixels, relative to the overlay. */
   cursor: [number, number] | null;
+  /** The screen has been photographed, so the interface may show itself again. */
+  captured: null;
   /** How much of a new version has been downloaded, out of 100. */
   "update-progress": number;
 }

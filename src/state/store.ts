@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
+import { createJSONStorage, persist, type PersistStorage } from "zustand/middleware";
 import type { Box, Shape, Styles, TextualShape, Tool } from "../engine/types";
 import { ALIGNS, COLORS, DASHES, FILLS, FONTS, GEOS, HEADS, SIZES, isTextual } from "../engine/types";
 import { isHex } from "../engine/palette";
@@ -63,7 +63,7 @@ export interface Toast {
   onClose?: () => void;
 }
 
-interface State {
+export interface State {
   sheets: Record<Sheet, Page>;
   selected: string[];
   editing: string | null;
@@ -179,6 +179,26 @@ export function restore(saved: unknown): Pick<State, "styles" | "prefs" | "tool"
   };
 }
 
+type Saved = Pick<State, "styles" | "prefs" | "tool">;
+
+/**
+ * Settings are offered for saving after every change of any kind, which while
+ * drawing means every mouse move. Only write them when they are different.
+ */
+function settingsStorage(): PersistStorage<Saved> | undefined {
+  const disk = createJSONStorage<Saved>(() => localStorage);
+  let last: Saved | null = null;
+  return disk && {
+    ...disk,
+    setItem(name, value) {
+      const { styles, prefs, tool } = value.state;
+      if (last && last.styles === styles && last.prefs === prefs && last.tool === tool) return;
+      last = value.state;
+      return disk.setItem(name, value);
+    },
+  };
+}
+
 export const useNib = create<State>()(
   persist(
     (): State => ({
@@ -207,7 +227,8 @@ export const useNib = create<State>()(
     {
       name: "nib",
       version: 1,
-      partialize: ({ styles, prefs, tool }) => ({ styles, prefs, tool }),
+      storage: settingsStorage(),
+      partialize: ({ styles, prefs, tool }): Saved => ({ styles, prefs, tool }),
       merge: (saved, state) => ({ ...state, ...restore(saved) }),
     },
   ),
@@ -231,10 +252,13 @@ export const setShapes = (shapes: Shape[]): void => setPage({ shapes });
 const HISTORY = 200;
 let lastMerge: { key: string; at: number } | null = null;
 
+/** Shapes are never mutated, so the same objects in the same order are no change. */
+const same = (a: Shape[], b: Shape[]): boolean => a === b || (a.length === b.length && a.every((s, i) => s === b[i]));
+
 /** Make everything since `before` a single undo step. */
 export function record(before: Shape[]): void {
   const page = pageOf(get());
-  if (page.shapes === before) return;
+  if (same(page.shapes, before)) return;
   setPage({ undo: [...page.undo, before].slice(-HISTORY), redo: [] });
   lastMerge = null;
 }
@@ -246,7 +270,7 @@ export function record(before: Shape[]): void {
 export function change(fn: (shapes: Shape[]) => Shape[], merge?: string): void {
   const before = getShapes();
   const after = fn(before);
-  if (after === before) return;
+  if (same(after, before)) return;
   setShapes(after);
   const now = Date.now();
   if (merge && lastMerge?.key === merge && now - lastMerge.at < 800) {
@@ -258,6 +282,9 @@ export function change(fn: (shapes: Shape[]) => Shape[], merge?: string): void {
 }
 
 function step(from: "undo" | "redo", to: "undo" | "redo"): void {
+  // Text that is still being typed becomes a step of its own first. Otherwise
+  // undoing would take the step before it along.
+  stopEditing();
   const page = pageOf(get());
   const next = page[from][page[from].length - 1];
   if (!next) return;
@@ -279,18 +306,24 @@ export const updateShape = (id: string, fn: (s: Shape) => Shape): void =>
 
 export const getSelected = (): Shape[] => {
   const { selected } = get();
-  return selected.length ? getShapes().filter((s) => selected.includes(s.id)) : [];
+  if (!selected.length) return [];
+  const ids = new Set(selected);
+  return getShapes().filter((s) => ids.has(s.id));
 };
 
 export const select = (ids: string[]): void => set({ selected: ids });
 
 export function removeShapes(ids: string[]): void {
   if (!ids.length) return;
-  change((shapes) => shapes.filter((s) => !ids.includes(s.id)));
-  set((s) => ({ selected: s.selected.filter((id) => !ids.includes(id)), erasing: [], hovered: null }));
+  const gone = new Set(ids);
+  // Without this Nib would go on waiting for text in a shape that is not there.
+  if (gone.has(get().editing ?? "")) stopEditing();
+  change((shapes) => shapes.filter((s) => !gone.has(s.id)));
+  set((s) => ({ selected: s.selected.filter((id) => !gone.has(id)), erasing: [], hovered: null }));
 }
 
 export function clearAll(): void {
+  stopEditing();
   if (getShapes().length) change(() => []);
   set({ selected: [], editing: null, erasing: [], hovered: null });
 }
@@ -298,6 +331,7 @@ export function clearAll(): void {
 /** Add copies of shapes, on top of everything else, and select them. */
 export function insertCopies(shapes: Shape[], offset: number): void {
   if (!shapes.length) return;
+  stopEditing();
   const copies = shapes.map((s) => ({ ...s, id: newId(), x: s.x + offset, y: s.y + offset }));
   change((all) => [...all, ...copies]);
   set({ selected: copies.map((s) => s.id), tool: "select" });
@@ -431,6 +465,7 @@ export function setTool(tool: Tool): void {
 }
 
 export function setDrawing(on: boolean): void {
+  lastMerge = null;
   if (on) return set((s) => ({ drawing: true, tool: s.tool === "snip" ? "draw" : s.tool }));
   stopEditing();
   // A board would hide the very apps you are going back to.
@@ -442,6 +477,8 @@ export function setDrawing(on: boolean): void {
 
 export function setBoard(board: Board): void {
   stopEditing();
+  // The other sheet has a history of its own.
+  lastMerge = null;
   set((s) => ({ board, selected: [], hovered: null, erasing: [], drawing: board === "none" ? s.drawing : true, inkHidden: false }));
 }
 

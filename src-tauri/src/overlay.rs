@@ -50,8 +50,17 @@ impl Rect {
         Rect { x: r.left, y: r.top, w: r.right - r.left, h: r.bottom - r.top }
     }
 
-    fn offset(self, dx: i32, dy: i32) -> Self {
-        Rect { x: self.x + dx, y: self.y + dy, ..self }
+    /// The part of this rectangle that lies inside another one.
+    pub fn clamp_to(self, outer: Rect) -> Self {
+        let x = self.x.max(outer.x);
+        let y = self.y.max(outer.y);
+        let right = self.x.saturating_add(self.w).min(outer.x + outer.w);
+        let bottom = self.y.saturating_add(self.h).min(outer.y + outer.h);
+        Rect { x, y, w: right.saturating_sub(x).max(0), h: bottom.saturating_sub(y).max(0) }
+    }
+
+    pub fn offset(self, dx: i32, dy: i32) -> Self {
+        Rect { x: self.x.saturating_add(dx), y: self.y.saturating_add(dy), ..self }
     }
 }
 
@@ -77,8 +86,6 @@ pub struct Overlay {
     hwnd: AtomicIsize,
     /// The page wants every click (drawing, or a menu is open).
     capture: AtomicBool,
-    /// Whether the window currently accepts the mouse.
-    interactive: AtomicBool,
     /// Stream the cursor position to the page (for the cursor halo).
     follow_cursor: AtomicBool,
     /// The last app window that had focus, so it can be given back.
@@ -91,6 +98,17 @@ pub struct Overlay {
 impl Overlay {
     fn window(&self) -> HWND {
         HWND(self.hwnd.load(SeqCst) as *mut _)
+    }
+
+    pub fn is_attached(&self) -> bool {
+        self.hwnd.load(SeqCst) != 0
+    }
+
+    /// Whether the window accepts the mouse right now. Windows is asked every
+    /// time, because it is the only one that knows for certain.
+    fn is_interactive(&self) -> bool {
+        let style = unsafe { GetWindowLongPtrW(self.window(), GWL_EXSTYLE) };
+        style & WS_EX_TRANSPARENT.0 as isize == 0
     }
 
     pub fn layout(&self) -> Layout {
@@ -148,7 +166,6 @@ impl Overlay {
                 );
             }
         }
-        self.interactive.store(interactive, SeqCst);
     }
 
     /// Stretch the window over the whole virtual desktop. Returns true when the
@@ -290,28 +307,42 @@ fn mouse_button_down() -> bool {
 fn watch(app: AppHandle) {
     let overlay = app.state::<Overlay>();
     let mut last_check = Instant::now();
+    let mut last_move = Instant::now();
     let mut last_cursor = None;
+    let mut told = None;
 
     loop {
         let capture = overlay.capture.load(SeqCst);
         let follow = overlay.follow_cursor.load(SeqCst);
 
-        if !capture {
+        if capture {
+            // Drawing may have begun just as the lines below decided to let the
+            // mouse through. Left like that, every click would miss Nib.
+            if !overlay.is_interactive() {
+                overlay.apply_style(true);
+            }
+        } else {
             let over = overlay.cursor_over_interface();
             // Never flip in the middle of a drag: a window being dragged under
             // the toolbar must keep receiving its mouse events, and so must we.
-            if over != overlay.interactive.load(SeqCst) && !mouse_button_down() {
+            if over != overlay.is_interactive() && !mouse_button_down() {
                 overlay.apply_style(over);
                 let _ = app.emit("hover", over);
             }
         }
 
-        if follow {
-            let cursor = overlay.cursor();
-            if cursor != last_cursor {
-                last_cursor = cursor;
-                let _ = app.emit("cursor", cursor);
-            }
+        let cursor = overlay.cursor();
+        if cursor != last_cursor {
+            last_cursor = cursor;
+            last_move = Instant::now();
+        }
+        if !follow || capture {
+            // While Nib takes every click, the page sees the mouse by itself.
+            // Afterwards, tell it at once, even if the mouse has not moved.
+            told = None;
+        } else if cursor != told {
+            told = cursor;
+            let _ = app.emit("cursor", cursor);
         }
 
         if last_check.elapsed() > Duration::from_millis(400) {
@@ -323,10 +354,13 @@ fn watch(app: AppHandle) {
             }
         }
 
-        std::thread::sleep(Duration::from_millis(match (capture, follow) {
-            (_, true) => 8,
-            (false, _) => 12,
-            (true, _) => 100,
+        // This runs all day, so look less often while the mouse lies still.
+        let resting = last_move.elapsed() > Duration::from_millis(500);
+        std::thread::sleep(Duration::from_millis(match (capture, resting, follow) {
+            (true, ..) => 100,
+            (_, true, _) => 40,
+            (_, _, true) => 8,
+            _ => 12,
         }));
     }
 }
@@ -402,6 +436,16 @@ mod tests {
     #[test]
     fn no_monitors_is_an_empty_layout() {
         assert!(layout_from(vec![]).monitors.is_empty());
+    }
+
+    #[test]
+    fn a_screenshot_never_reaches_past_the_desktop() {
+        let desktop = Rect { x: -1360, y: 0, w: 3280, h: 1080 };
+        let inside = Rect { x: -100, y: 10, w: 300, h: 200 };
+        assert_eq!(inside.clamp_to(desktop), inside);
+        assert_eq!(Rect { x: 0, y: 0, w: 1921, h: 1081 }.clamp_to(desktop), Rect { x: 0, y: 0, w: 1920, h: 1080 });
+        assert_eq!(Rect { x: 5000, y: 0, w: 10, h: 10 }.clamp_to(desktop).w, 0);
+        assert_eq!(Rect { x: 0, y: 0, w: i32::MAX, h: i32::MAX }.clamp_to(desktop).w, 1920);
     }
 
     #[test]

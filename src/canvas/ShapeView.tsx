@@ -1,7 +1,7 @@
-import { memo, useLayoutEffect, useRef, type CSSProperties } from "react";
+import { memo, useLayoutEffect, useMemo, useRef, type CSSProperties } from "react";
 import type { ArrowShape, DrawShape, GeoShape, HighlightShape, Shape, TextualShape } from "../engine/types";
 import { FONT_FAMILY, LABEL_SIZE, MARKER, STROKE, ink, marker, noteColor, tint } from "../engine/palette";
-import { LABEL_PADDING, NOTE_PADDING, NOTE_SIZE, geometry, noteFontSize, noteHeight, textFontSize } from "../engine/geometry";
+import { LABEL_PADDING, NOTE_PADDING, NOTE_SIZE, inkLine, noteFontSize, noteHeight, textFontSize } from "../engine/geometry";
 import { arrowBody, arrowHead, centerPath, cleanPath, dashedLines, fitDash, geoOutline, inkPath, pathLength, sketchPath, smoothPath } from "../engine/paths";
 import { stopEditing, typeText } from "../state/store";
 
@@ -15,11 +15,17 @@ interface Props<T = Shape> {
 export const FADE_MS = 700;
 
 export const ShapeView = memo(function ShapeView({ shape, onBlack, editing, erasing }: Props) {
+  // How long until it fades is counted from when the animation starts. Working
+  // that out again on a later change would make the ink vanish too early.
+  const animation = useMemo(
+    () => (shape.fadeAt && !editing ? `nib-fade ${FADE_MS}ms ease-in ${shape.fadeAt - Date.now()}ms forwards` : undefined),
+    [shape.fadeAt, editing],
+  );
   const style: CSSProperties = {
     transform: `translate(${shape.x}px, ${shape.y}px) rotate(${shape.rotation}rad)`,
     opacity: shape.opacity * (erasing ? 0.3 : 1),
+    animation,
   };
-  if (shape.fadeAt && !editing) style.animation = `nib-fade ${FADE_MS}ms ease-in ${shape.fadeAt - Date.now()}ms forwards`;
   return (
     <div className="nib-shape" data-shape={shape.type} style={style}>
       <Body shape={shape} onBlack={onBlack} editing={editing} erasing={erasing} />
@@ -54,26 +60,35 @@ function Svg({ children }: { children: React.ReactNode }) {
   return <svg className="nib-svg">{children}</svg>;
 }
 
+// Paths are worked out again only when the outline itself changes, not when a
+// shape is moved, turned or recoloured. That is what keeps dragging a large
+// selection smooth.
+
 function Draw({ shape, onBlack }: { shape: DrawShape; onBlack: boolean }) {
+  const { points, pen, dash } = shape;
   const width = STROKE[shape.size];
   const color = ink(shape.color, onBlack);
-  const line = geometry(shape).lines[0];
+  const filled = shape.closed && shape.fill !== "none";
+  const inside = useMemo(() => (filled ? smoothPath(inkLine(points).line, true) : ""), [filled, points]);
+  const line = useMemo(
+    () => (dash === "draw"
+      ? { d: inkPath(points, width, pen, true) }
+      : { d: centerPath(points), ...fitDash(pathLength(inkLine(points).line, false), width, dash, false) }),
+    [points, pen, dash, width],
+  );
   return (
     <Svg>
-      {shape.closed && shape.fill !== "none" && <Fill shape={shape} d={smoothPath(line, true)} color={color} onBlack={onBlack} />}
-      {shape.dash === "draw" ? (
-        <path d={inkPath(shape.points, width, shape.pen, true)} fill={color} />
-      ) : (
-        <Stroke d={centerPath(shape.points)} color={color} width={width} {...fitDash(pathLength(line, false), width, shape.dash, false)} />
-      )}
+      {filled && <Fill shape={shape} d={inside} color={color} onBlack={onBlack} />}
+      {dash === "draw" ? <path d={line.d} fill={color} /> : <Stroke {...line} color={color} width={width} />}
     </Svg>
   );
 }
 
 function Highlight({ shape }: { shape: HighlightShape }) {
+  const d = useMemo(() => centerPath(shape.points), [shape.points]);
   return (
     <Svg>
-      <path d={centerPath(shape.points)} stroke={marker(shape.color)} strokeWidth={MARKER[shape.size]} strokeOpacity={0.42} fill="none" strokeLinecap="round" strokeLinejoin="round" />
+      <path d={d} stroke={marker(shape.color)} strokeWidth={MARKER[shape.size]} strokeOpacity={0.42} fill="none" strokeLinecap="round" strokeLinejoin="round" />
     </Svg>
   );
 }
@@ -101,16 +116,22 @@ function Fill({ shape, d, color, onBlack }: { shape: DrawShape | GeoShape; d: st
 function Geo({ shape, onBlack, editing }: Props<GeoShape>) {
   const color = ink(shape.color, onBlack);
   const width = STROKE[shape.size];
-  const outline = geoOutline(shape.geo, shape.w, shape.h);
-  const body = { ...outline, inner: [] };
+  const { geo, w, h, dash, seed } = shape;
+  const filled = shape.fill !== "none";
+  const { inside, lines } = useMemo(() => {
+    const outline = geoOutline(geo, w, h);
+    return {
+      inside: filled ? cleanPath({ ...outline, inner: [] }) : "",
+      lines: dash === "draw" ? [{ d: sketchPath(outline, width, seed) }]
+        : dash === "solid" ? [{ d: cleanPath(outline) }]
+          : dashedLines(outline, width, dash),
+    };
+  }, [geo, w, h, dash, seed, width, filled]);
   return (
     <>
       <Svg>
-        {shape.fill !== "none" && <Fill shape={shape} d={cleanPath(body)} color={color} onBlack={onBlack} />}
-        {shape.dash === "draw" && <Stroke d={sketchPath(outline, width, shape.seed)} color={color} width={width * 0.9} />}
-        {shape.dash === "solid" && <Stroke d={cleanPath(outline)} color={color} width={width} />}
-        {(shape.dash === "dashed" || shape.dash === "dotted") &&
-          dashedLines(outline, width, shape.dash).map((line, i) => <Stroke key={i} {...line} color={color} width={width} />)}
+        {filled && <Fill shape={shape} d={inside} color={color} onBlack={onBlack} />}
+        {lines.map((line, i) => <Stroke key={i} {...line} color={color} width={dash === "draw" ? width * 0.9 : width} />)}
       </Svg>
       {(shape.text || editing) && (
         <div className="nib-label" style={{ width: shape.w, height: shape.h, padding: LABEL_PADDING, justifyContent: { start: "flex-start", middle: "center", end: "flex-end" }[shape.align] }}>

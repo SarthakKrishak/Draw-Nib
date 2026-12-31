@@ -1,4 +1,4 @@
-import { useEffect, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useMemo, type PointerEvent as ReactPointerEvent } from "react";
 import { doubleClick, hover, press, startArrowEdit, startResize, startRotate, type ArrowPart, type Interaction, type Press } from "../state/interactions";
 import { dropFaded, getShapes, pageOf, useNib } from "../state/store";
 import type { Handle } from "../engine/transform";
@@ -27,17 +27,22 @@ export function cancelInteraction(): boolean {
   return true;
 }
 
+/** Where the drawing starts, seen from the window. */
+function origin(): Vec {
+  const box = document.querySelector(".nib-canvas")?.getBoundingClientRect();
+  return { x: box?.x ?? 0, y: box?.y ?? 0 };
+}
+
 /**
  * A pointer position relative to the drawing. In the app that is the same as
  * the window; on the website the drawing scrolls along with the page.
  */
-export function toCanvas(e: { clientX: number; clientY: number }): Vec {
-  const box = document.querySelector(".nib-canvas")?.getBoundingClientRect();
-  return { x: e.clientX - (box?.x ?? 0), y: e.clientY - (box?.y ?? 0) };
+export function toCanvas(e: { clientX: number; clientY: number }, from = origin()): Vec {
+  return { x: e.clientX - from.x, y: e.clientY - from.y };
 }
 
-const toPress = (e: PointerEvent): Press => ({
-  point: toCanvas(e),
+const toPress = (e: PointerEvent, from = origin()): Press => ({
+  point: toCanvas(e, from),
   pressure: e.pressure,
   shift: e.shiftKey,
   alt: e.altKey,
@@ -85,12 +90,14 @@ function begin(e: ReactPointerEvent<HTMLElement>): void {
 }
 
 function move(e: ReactPointerEvent): void {
-  const p = toPress(e.nativeEvent);
+  // A fast mouse reports many positions at once; the page did not move between them.
+  const from = origin();
+  const p = toPress(e.nativeEvent, from);
   if (!active) return hover(p.point);
   if (e.pointerId !== active.id) return;
   const events = e.nativeEvent.getCoalescedEvents?.() ?? [];
   active.last = p;
-  active.interaction.move(p, events.length ? events.map(toPress) : [p]);
+  active.interaction.move(p, events.length ? events.map((x) => toPress(x, from)) : [p]);
 }
 
 function finish(e: ReactPointerEvent, commit: boolean): void {
@@ -111,6 +118,7 @@ export function Canvas() {
   const erasing = useNib((s) => s.erasing);
   const hidden = useNib((s) => s.inkHidden);
   const onBlack = board === "black";
+  const touched = useMemo(() => new Set(erasing), [erasing]);
 
   // Shift, Alt and Ctrl take effect at once, without waiting for a mouse move.
   useEffect(() => {
@@ -149,7 +157,7 @@ export function Canvas() {
       {board !== "none" && <div className="nib-board" data-board={board} />}
       <div className="nib-shapes" data-hidden={hidden || undefined}>
         {shapes.map((s) => (
-          <ShapeView key={s.id} shape={s} onBlack={onBlack} editing={editing === s.id} erasing={erasing.includes(s.id)} />
+          <ShapeView key={s.id} shape={s} onBlack={onBlack} editing={editing === s.id} erasing={touched.has(s.id)} />
         ))}
       </div>
       <svg className="nib-laser" ref={laser.attach} />
@@ -170,8 +178,9 @@ function Overlays() {
   const snip = useNib((s) => s.snip);
   const capturing = useNib((s) => s.capturing);
 
-  const chosen = shapes.filter((s) => selected.includes(s.id));
-  const pointed = hovered && !selected.includes(hovered) ? shapes.find((s) => s.id === hovered) : null;
+  const ids = useMemo(() => new Set(selected), [selected]);
+  const chosen = ids.size ? shapes.filter((s) => ids.has(s.id)) : [];
+  const pointed = hovered && !ids.has(hovered) ? shapes.find((s) => s.id === hovered) : null;
   return (
     <>
       <svg className="nib-overlay">

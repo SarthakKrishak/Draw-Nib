@@ -94,10 +94,10 @@ export async function shoot(area: Box): Promise<void> {
   set({ capturing: true });
   try {
     await painted();
-    const { copied, path } = await native.screenshot(area, get().prefs.saveShots);
+    const { copied, path, unsaved } = await native.screenshot(area, get().prefs.saveShots);
     toast({
       title: copied ? "Screenshot copied" : "Screenshot saved",
-      body: path ? `${copied ? "Also saved" : "It is"} in Pictures › Nib` : undefined,
+      body: path ? `${copied ? "Also saved" : "It is"} in Pictures › Nib` : unsaved ?? undefined,
       action: path ? { label: "Show file", run: () => void native.showInFolder(path) } : undefined,
     });
   } catch (error) {
@@ -219,7 +219,12 @@ export function handleKey(e: KeyboardEvent): boolean {
   }
   if (e.altKey) return false;
 
-  if (key === "delete" || key === "backspace") return run(selected.length ? "delete" : "clear"), true;
+  if (key === "delete" || key === "backspace") {
+    if (selected.length) run("delete");
+    // Held a moment too long, the same key press must not clear everything else.
+    else if (!e.repeat) run("clear");
+    return true;
+  }
   if (e.key === "Enter" && tool === "select") {
     const shape = getSelected()[0];
     if (selected.length === 1 && shape && isTextual(shape)) return startEditing(shape.id), true;
@@ -237,6 +242,8 @@ export function handleKey(e: KeyboardEvent): boolean {
     if (SIZES[i]) setStyle({ size: SIZES[i] });
     return true;
   }
+  // Holding one of these down would only make it flicker.
+  if (e.repeat && ["q", "i", "?"].includes(key)) return true;
   if (key === "q") return setPrefs({ keepTool: !get().prefs.keepTool }), true;
   if (key === "i") return run("toggle-ink"), true;
   if (key === "?") return run("shortcuts"), true;
@@ -249,7 +256,7 @@ export function handleKey(e: KeyboardEvent): boolean {
 }
 
 export function installClipboard(): () => void {
-  const typing = () => !!get().editing || !get().drawing;
+  const typing = () => !!get().editing || !get().drawing || get().dialog !== null;
   const onCopy = (e: ClipboardEvent) => {
     if (typing() || !copy()) return;
     e.preventDefault();

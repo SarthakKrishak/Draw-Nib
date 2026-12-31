@@ -3,7 +3,20 @@ import { getStroke } from "perfect-freehand";
 import type { ArrowShape, Dash, Geo, InkPoint, Vec } from "./types";
 import { add, dist, lerp, mul, random, rotate, sub } from "./vec";
 
-const f = (n: number) => Math.round(n * 100) / 100;
+/** ".01" to ".99", with nothing for zero. */
+const HUNDREDTHS = Array.from({ length: 100 }, (_, i) => (i ? String(i / 100).slice(1) : ""));
+
+/**
+ * A number with at most two decimals, as text. Writing out decimals is by far
+ * the slowest part of drawing a stroke, and whole numbers are much quicker.
+ */
+export function f(n: number): string {
+  const h = Math.round(n * 100);
+  if (!(h > -1e9 && h < 1e9)) return String(h / 100);
+  const a = h < 0 ? -h : h;
+  const whole = (a / 100) | 0;
+  return `${h < 0 ? "-" : ""}${whole}${HUNDREDTHS[a - whole * 100]}`;
+}
 
 // ── Geo outlines ─────────────────────────────────────────────────────────────
 
@@ -155,22 +168,27 @@ export function polyPath(points: Vec[], closed: boolean): string {
 export function smoothPath(points: Vec[], closed: boolean): string {
   const n = points.length;
   if (n < 3) return polyPath(points, closed);
-  const mid = (i: number) => lerp(points[i % n], points[(i + 1) % n], 0.5);
-  if (closed) {
-    const s = mid(n - 1);
-    let d = `M${f(s.x)},${f(s.y)}`;
-    for (let i = 0; i < n; i++) {
-      const m = mid(i);
-      d += `Q${f(points[i].x)},${f(points[i].y)} ${f(m.x)},${f(m.y)}`;
+  // Runs for every frame of every stroke, so it makes no objects along the way.
+  let p = points[0];
+  let next = points[1];
+  if (!closed) {
+    let d = `M${f(p.x)},${f(p.y)}`;
+    for (let i = 1; i < n - 1; i++) {
+      p = next;
+      next = points[i + 1];
+      const end = i === n - 2 ? 1 : 0.5;
+      d += `Q${f(p.x)},${f(p.y)} ${f(p.x + (next.x - p.x) * end)},${f(p.y + (next.y - p.y) * end)}`;
     }
-    return `${d}Z`;
+    return d;
   }
-  let d = `M${f(points[0].x)},${f(points[0].y)}`;
-  for (let i = 1; i < n - 1; i++) {
-    const m = i === n - 2 ? points[n - 1] : mid(i);
-    d += `Q${f(points[i].x)},${f(points[i].y)} ${f(m.x)},${f(m.y)}`;
+  const z = points[n - 1];
+  let d = `M${f(z.x + (p.x - z.x) * 0.5)},${f(z.y + (p.y - z.y) * 0.5)}`;
+  for (let i = 0; i < n; i++) {
+    p = points[i];
+    next = points[i + 1 < n ? i + 1 : 0];
+    d += `Q${f(p.x)},${f(p.y)} ${f(p.x + (next.x - p.x) * 0.5)},${f(p.y + (next.y - p.y) * 0.5)}`;
   }
-  return d;
+  return `${d}Z`;
 }
 
 /** A polygon whose corners are rounded off by up to `radius`. */
@@ -247,9 +265,10 @@ export function fitDash(length: number, stroke: number, dash: Dash, closed: bool
   const target = dotted ? stroke * 2.3 : stroke * 4.5;
   const count = Math.max(closed ? 3 : 1, Math.round(length / target));
   const period = length / count;
-  if (dotted) return { array: `0.01 ${f(period - 0.01)}`, offset: 0 };
+  // A line that has only just begun has no room for a gap; it may not be negative.
+  if (dotted) return { array: `0.01 ${f(Math.max(0, period - 0.01))}`, offset: 0 };
   // Half a dash on each end makes corners solid.
-  return { array: `${f(period / 2)} ${f(period / 2)}`, offset: f(period / 4) };
+  return { array: `${f(period / 2)} ${f(period / 2)}`, offset: Math.round(period * 25) / 100 };
 }
 
 export function pathLength(points: Vec[], closed: boolean): number {
@@ -276,7 +295,7 @@ export function dashedLines(outline: Outline, stroke: number, dash: Dash): Dashe
 
 /** Fill path for a pen stroke with variable width. */
 export function inkPath(points: InkPoint[], width: number, pen: boolean, finished: boolean): string {
-  if (points.length < 2 || pathLength(points.map(([x, y]) => ({ x, y })), false) < 1) return dot(points[0], width * 0.6);
+  if (!moved(points)) return dot(points[0], width * 0.6);
   const outline = getStroke(points, {
     size: width * 1.35,
     thinning: pen ? 0.62 : 0.5,
@@ -287,6 +306,16 @@ export function inkPath(points: InkPoint[], width: number, pen: boolean, finishe
     last: finished,
   });
   return smoothPath(outline.map(([x, y]) => ({ x, y })), true);
+}
+
+/** Did the pen go anywhere at all? */
+function moved(points: InkPoint[]): boolean {
+  let total = 0;
+  for (let i = 1; i < points.length; i++) {
+    total += Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]);
+    if (total >= 1) return true;
+  }
+  return false;
 }
 
 function dot([x, y]: InkPoint, r: number): string {
@@ -300,12 +329,12 @@ export function centerPath(points: InkPoint[]): string {
   return smoothPath(p, false);
 }
 
-/** Taper for the laser: thin at the tail, full at the tip. */
-export function laserPath(points: InkPoint[], width: number): string {
+/** Taper for the laser: thin at the tail, full at the tip. A continued line has no tail. */
+export function laserPath(points: InkPoint[], width: number, continued = false): string {
   if (points.length < 2) return points.length ? dot(points[0], width / 2) : "";
   const outline = getStroke(points, {
     size: width, thinning: 0, smoothing: 0.6, streamline: 0.4, simulatePressure: false,
-    start: { taper: Math.min(120, points.length * 4), cap: true }, last: true,
+    start: { taper: continued ? 0 : Math.min(120, points.length * 4), cap: true }, last: true,
   });
   return smoothPath(outline.map(([x, y]) => ({ x, y })), true);
 }

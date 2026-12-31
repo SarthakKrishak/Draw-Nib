@@ -1,6 +1,8 @@
 //! Screenshots: copy what is on screen (ink included) to the clipboard and,
 //! optionally, to a PNG in the user's Pictures folder.
 
+use std::fs::{File, OpenOptions};
+use std::io::{BufWriter, ErrorKind};
 use std::path::{Path, PathBuf};
 
 use windows::Win32::Graphics::Gdi::{
@@ -89,21 +91,62 @@ pub fn save_png(folder: &Path, area: Rect, rgba: &[u8]) -> Result<PathBuf, Strin
         "Nib {:04}-{:02}-{:02} {:02}.{:02}.{:02}",
         t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond
     );
-    // Two shots within one second must not overwrite each other.
-    let path = (1..)
-        .map(|n| match n {
-            1 => folder.join(format!("{stem}.png")),
-            n => folder.join(format!("{stem} ({n}).png")),
-        })
-        .find(|p| !p.exists())
-        .unwrap();
+    let (path, file) = create_new(folder, &stem).map_err(|e| fail(&e))?;
+    if let Err(e) = write_png(file, area, rgba) {
+        // Half a picture (a full disk, say) is no use to anyone.
+        let _ = std::fs::remove_file(&path);
+        return Err(fail(&e));
+    }
+    Ok(path)
+}
 
-    let file = std::fs::File::create(&path).map_err(|e| fail(&e))?;
-    let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), area.w as u32, area.h as u32);
+/// Make a file that was not there before. Two shots within one second must not
+/// overwrite each other.
+fn create_new(folder: &Path, stem: &str) -> std::io::Result<(PathBuf, File)> {
+    let mut n = 1;
+    loop {
+        let path = folder.join(if n == 1 { format!("{stem}.png") } else { format!("{stem} ({n}).png") });
+        match OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(file) => return Ok((path, file)),
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => n += 1,
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+fn write_png(file: File, area: Rect, rgba: &[u8]) -> Result<(), png::EncodingError> {
+    let mut out = BufWriter::new(file);
+    let mut encoder = png::Encoder::new(&mut out, area.w as u32, area.h as u32);
     encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);
-    let mut writer = encoder.write_header().map_err(|e| fail(&e))?;
-    writer.write_image_data(rgba).map_err(|e| fail(&e))?;
-    writer.finish().map_err(|e| fail(&e))?;
-    Ok(path)
+    let mut writer = encoder.write_header()?;
+    writer.write_image_data(rgba)?;
+    writer.finish()?;
+    // Dropping a BufWriter would keep quiet about a last write that failed.
+    std::io::Write::flush(&mut out)?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shots_in_the_same_second_get_files_of_their_own() {
+        let folder = std::env::temp_dir().join(format!("nib-test-{}", std::process::id()));
+        let area = Rect { x: 0, y: 0, w: 2, h: 1 };
+        let pixels = [255, 0, 0, 255, 0, 255, 0, 255];
+        let paths: Vec<_> = (0..3).map(|_| save_png(&folder, area, &pixels).unwrap()).collect();
+        assert!(paths[0] != paths[1] && paths[1] != paths[2] && paths[0] != paths[2]);
+
+        let mut reader = png::Decoder::new(File::open(&paths[2]).unwrap()).read_info().unwrap();
+        let mut back = vec![0; reader.output_buffer_size()];
+        reader.next_frame(&mut back).unwrap();
+        assert_eq!(back, pixels);
+
+        // Too few pixels: an error, and nothing left behind.
+        assert!(save_png(&folder, area, &pixels[..4]).is_err());
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 3);
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
 }

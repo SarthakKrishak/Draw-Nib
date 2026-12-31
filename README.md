@@ -39,6 +39,7 @@ Microsoft C++ build tools.
 npm install
 npm run app       # run the app with live reload
 npm test          # unit tests for the drawing engine and state
+cargo test --manifest-path src-tauri/Cargo.toml   # and for the native half
 npm run tauri build   # build an installer to try, without releasing it
 ```
 
@@ -61,7 +62,7 @@ flips that switch: while you use your apps, only Nib's own buttons take clicks.
 | `src/actions.ts` | Every command, shared by keys, menus, tray and hotkeys. |
 | `src/native.ts` | The only file that talks to Rust. |
 | `src/updates.ts` | When to look for a new version, and what to say about it. |
-| `src-tauri/src/` | Overlay window, screenshots, tray, hotkeys, updates. |
+| `src-tauri/src/` | Overlay window, screenshots, tray, hotkeys, updates, recovery from a crashed page. |
 
 Change the window's style only through `overlay.rs`. Tauri's own window setters
 rebuild the style bits and would break click-through.
@@ -89,7 +90,8 @@ Every push to `main` on GitHub is built and published by Vercel (project `drawni
 in about a minute. If a build fails, the site stays as it was.
 
 The live site is https://nib.imaginum.in. The older address https://drawnib.vercel.app
-forwards there and has to keep working: installed copies look for updates at it.
+forwards there and has to keep working: copies up to 1.0.2 look for updates only at
+it. Later ones try the main address first and fall back to the older one.
 
 ## Releasing a new version
 
