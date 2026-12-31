@@ -1,11 +1,11 @@
 {
-  "version": "1.0.2",
-  "notes": "A lighter, faster Nib. Everything else works as before.",
-  "pub_date": "2026-12-28T17:40:50.239Z",
+  "version": "1.0.3",
+  "notes": "Fixes lost ink and stuck clicks, and draws faster",
+  "pub_date": "2026-12-31T13:09:36.670Z",
   "platforms": {
     "windows-x86_64": {
-      "url": "https://drawnib.vercel.app/download/Nib-1.0.2-setup.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSQTF1OUVWTUJaK0UyWk9DTFE3b0pNQWo3amRWTkFOY0JUd2xhendHb2RFaGVxUFJ3UmVYd3RIOVF6L1dxN1crVVNLaFpDazBTLzl1aWxRTkx2VDRlbGJmdlM2VEZ4TlEwPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NDc5NjUwCWZpbGU6TmliXzEuMC4yX3g2NC1zZXR1cC5leGUJdmVyc2lvbjoxLjAuMgpyeUQ2YXJqR2xGT01XZEI4SXczVC9ZUmE3UXZyK3JPTDdORGdBamtQckNNTDNWNzRlVVlRS1B3YjNMYnhjSGZVcCtYeEpXNzBwdmswRUsvN2l2WXBCUT09Cg=="
+      "url": "https://drawnib.vercel.app/download/Nib-1.0.3-setup.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSQTF1OUVWTUJaK09rK3FQM2tyWWhEQjRvQmtNTmxXa3dYTGYzSTJRd2pDMVl0bVNDdmk3UzVodXpmcWhRdCtaOHZIQll3TjV3QVR1OFBCSCs5ZWE0MkRJZ0NGV1BCL0FFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NzIyNTc2CWZpbGU6TmliXzEuMC4zX3g2NC1zZXR1cC5leGUJdmVyc2lvbjoxLjAuMwo5MGxua25EWW5GVHBrT2E3M1ZIZUh0QjJkY0laQlljQ0JMbk5QYkJLSjFKampBbDVXRXdzMUowTElkY1dkckRLMFZ1VnYxMnZIUWxBb0J5S1g1d2JDUT09Cg=="
     }
   }
 }
